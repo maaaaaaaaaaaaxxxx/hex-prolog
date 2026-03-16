@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hex Game — Prolog</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{min-height:100vh;background:linear-gradient(135deg,#0a0e17,#0f172a,#0c1222);
+  color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;
+  display:flex;flex-direction:column;align-items:center;padding:20px}
+h1{font-size:2.2rem;font-weight:800;margin-bottom:4px;
+  background:linear-gradient(135deg,#ef4444,#f59e0b,#3b82f6);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{color:#94a3b8;font-size:13px;margin-bottom:20px}
+.panel{background:#111827;border:1px solid #374151;border-radius:14px;
+  padding:24px 28px;margin-bottom:16px;width:100%;max-width:440px}
+.panel h2{font-size:16px;margin-bottom:16px}
+.btn-row{display:flex;gap:6px;margin-bottom:14px}
+.btn-row button{flex:1;padding:8px 0;background:#1f2937;color:#f1f5f9;
+  border:1px solid #374151;border-radius:8px;cursor:pointer;font-size:13px;transition:.15s}
+.btn-row button.active{background:#3b82f6;border-color:#3b82f6;font-weight:700}
+.btn-row button:hover{border-color:#60a5fa}
+label.lbl{display:block;font-size:12px;color:#94a3b8;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#3b82f6}
+.range-labels{display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin:4px 0 14px}
+.start-btn{width:100%;padding:13px;border:none;border-radius:11px;font-size:15px;
+  font-weight:700;color:#fff;cursor:pointer;
+  background:linear-gradient(135deg,#ef4444,#3b82f6);transition:.1s}
+.start-btn:active{transform:scale(.98)}
+.status{display:flex;align-items:center;justify-content:center;gap:12px;
+  padding:10px 20px;background:#111827;border:1px solid #374151;border-radius:11px;margin-bottom:14px}
+.dot{width:13px;height:13px;border-radius:50%}
+.dot.pulse{animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.board-wrap{background:#111827;border:1px solid #374151;border-radius:14px;
+  padding:20px;margin-bottom:14px;display:flex;justify-content:center;overflow:auto}
+.controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:16px}
+.controls button{padding:9px 18px;background:#1f2937;color:#f1f5f9;
+  border:1px solid #374151;border-radius:9px;cursor:pointer;font-size:13px;font-weight:600}
+.controls button.danger{color:#ef4444;border-color:#991b1b}
+.legend{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;
+  font-size:12px;color:#94a3b8;padding:10px 18px;
+  background:#111827;border:1px solid #374151;border-radius:9px;margin-bottom:16px}
+.info{padding:14px 20px;background:#111827;border:1px solid #374151;border-radius:11px;
+  max-width:480px;width:100%;font-size:13px;color:#94a3b8;line-height:1.6}
+.info h3{color:#f1f5f9;margin-bottom:6px;font-size:14px}
+svg{max-width:100%;height:auto}
+</style>
+</head>
+<body>
+
+<h1>⬡ HEX</h1>
+<div class="sub" id="subtitle">7×7 • MinMax + Alpha-Beta • Глибина: 3 пів-ходів</div>
+
+<!-- Settings panel -->
+<div class="panel" id="settings">
+  <h2>Налаштування гри</h2>
+  <label class="lbl">Розмір поля: <span id="sizeLabel">7</span>×<span id="sizeLabel2">7</span></label>
+  <div class="btn-row" id="sizeRow"></div>
+  <label class="lbl">Режим гри</label>
+  <div class="btn-row" id="modeRow"></div>
+  <label class="lbl">Складність (глибина пів-ходів): <span id="depthLabel">3</span></label>
+  <input type="range" min="1" max="6" value="3" id="depthSlider">
+  <div class="range-labels"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div>
+  <button class="start-btn" onclick="startGame()">Почати гру ⬡</button>
+</div>
+
+<!-- Game area -->
+<div id="gameArea" style="display:none;width:100%;max-width:600px;flex-direction:column;align-items:center">
+  <div class="status" id="statusBar"></div>
+  <div class="board-wrap"><svg id="boardSvg"></svg></div>
+  <div class="controls">
+    <button onclick="startGame()">🔄 Нова гра</button>
+    <button class="danger" id="surrenderBtn" onclick="doSurrender()">🏳️ Здатися</button>
+    <button onclick="showSettings()">⚙️ Налаштування</button>
+  </div>
+  <div class="legend" id="legend"></div>
+</div>
+
+<div class="info">
+  <h3>Про гру Hex</h3>
+  <p>Hex — стратегічна гра на ромбовидній сітці. Червоний з'єднує верх і низ,
+     Синій — лівий і правий край. Нічия неможлива (теорема Брауера).</p>
+  <p style="margin-top:6px">AI: MinMax + Alpha-Beta. Евристика: алгоритм Дейкстри. Бекенд: SWI-Prolog.</p>
+</div>
+
+<script>
+const API = window.location.origin; // same origin as page served by Prolog
+let boardSize=7, gameMode="hvai", searchDepth=3;
+let board=[], current="red", winner=null, moveCount=0, thinking=false, lastMove=null;
+const EMPTY=0, RED=1, BLUE=2;
+const pName = p => (p===RED||p==="red") ? "Червоний" : "Синій";
+const pColor = p => (p===RED||p==="red") ? "#ef4444" : "#3b82f6";
+
+// ── Settings UI init ─────────────────────────────────────────────────────
+(function(){
+  const sr = document.getElementById("sizeRow");
+  [6,7,8,9,10,11].forEach(n => {
+    const b = document.createElement("button");
+    b.textContent = n;
+    b.className = n===boardSize ? "active" : "";
+    b.onclick = () => {
+      boardSize = n;
+      document.getElementById("sizeLabel").textContent = n;
+      document.getElementById("sizeLabel2").textContent = n;
+      sr.querySelectorAll("button").forEach(x => x.className = "");
+      b.className = "active";
+    };
+    sr.appendChild(b);
+  });
+
+  const mr = document.getElementById("modeRow");
+  [["hvh","Людина–Людина"],["hvai","Людина–Prolog"],["aivai","Prolog–Prolog"]].forEach(([k,v]) => {
+    const b = document.createElement("button");
+    b.textContent = v;
+    b.className = k===gameMode ? "active" : "";
+    b.onclick = () => {
+      gameMode = k;
+      mr.querySelectorAll("button").forEach(x => x.className = "");
+      b.className = "active";
+    };
+    mr.appendChild(b);
+  });
+
+  const ds = document.getElementById("depthSlider");
+  ds.oninput = () => {
+    searchDepth = +ds.value;
+    document.getElementById("depthLabel").textContent = ds.value;
+  };
+})();
+
+function showSettings(){
+  document.getElementById("settings").style.display = "block";
+  document.getElementById("gameArea").style.display = "none";
+}
+
+// ── Start game ───────────────────────────────────────────────────────────
+async function startGame(){
+  try {
+    const res = await fetch(API + "/api/new_game", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({size: boardSize, mode: gameMode, depth: searchDepth})
+    });
+    if (!res.ok) throw new Error("Server error " + res.status);
+  } catch(e) {
+    console.error(e);
+    alert("Не вдалося з'єднатися з Prolog-сервером:\n" + e.message);
+    return;
+  }
+  winner = null; moveCount = 0; current = "red"; lastMove = null; thinking = false;
+  document.getElementById("settings").style.display = "none";
+  document.getElementById("gameArea").style.display = "flex";
+  document.getElementById("subtitle").textContent =
+    boardSize+"×"+boardSize+" • MinMax + Alpha-Beta • Глибина: "+searchDepth+" пів-ходів";
+  document.getElementById("legend").innerHTML =
+    "<span>🔴 Червоний: зверху ↓ донизу</span>" +
+    "<span>🔵 Синій: зліва → направо</span>" +
+    "<span>⬡ "+boardSize+"×"+boardSize+"</span>" +
+    "<span>🧠 Глибина: "+searchDepth+"</span>";
+  await fetchAndRender();
+  maybeAiMove();
+}
+
+// ── Fetch board from Prolog ──────────────────────────────────────────────
+async function fetchAndRender(){
+  try {
+    const res = await fetch(API + "/api/board");
+    const data = await res.json();
+    boardSize = data.size;
+    current = data.current_player;
+    winner = data.game_over === "none" ? null : data.game_over;
+    board = Array.from({length: boardSize}, () => Array(boardSize).fill(EMPTY));
+    data.cells.forEach(c => {
+      const v = c.player==="red" ? RED : (c.player==="blue" ? BLUE : EMPTY);
+      board[c.row - 1][c.col - 1] = v;
+    });
+    renderBoard();
+    renderStatus();
+  } catch(e) { console.error(e); }
+}
+
+// ── Human click ──────────────────────────────────────────────────────────
+async function cellClick(r, c){
+  if (winner || thinking) return;
+  if (gameMode === "aivai") return;
+  if (gameMode === "hvai" && current === "blue") return;
+  try {
+    const res = await fetch(API + "/api/move", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({row: r+1, col: c+1})
+    });
+    const data = await res.json();
+    if (data.status === "invalid") return;
+    lastMove = [r, c]; moveCount++;
+    await fetchAndRender();
+    maybeAiMove();
+  } catch(e) { console.error(e); }
+}
+
+// ── AI move ──────────────────────────────────────────────────────────────
+async function maybeAiMove(){
+  if (winner) return;
+  const needsAi = (gameMode==="hvai" && current==="blue") || gameMode==="aivai";
+  if (!needsAi) return;
+  thinking = true; renderStatus();
+  try {
+    const res = await fetch(API + "/api/ai_move", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"}
+    });
+    const data = await res.json();
+    if (data.error) { thinking = false; renderStatus(); return; }
+    lastMove = [data.row - 1, data.col - 1]; moveCount++;
+    thinking = false;        // ← BEFORE fetchAndRender so renderStatus sees correct state
+    await fetchAndRender();  // ← now renders "Червоний ходить" (not "думає")
+    if (gameMode === "aivai" && !winner) setTimeout(maybeAiMove, 300);
+  } catch(e) { console.error(e); thinking = false; renderStatus(); }
+}
+
+// ── Surrender ────────────────────────────────────────────────────────────
+async function doSurrender(){
+  if (winner) return;
+  try {
+    await fetch(API + "/api/surrender", {method:"POST", headers:{"Content-Type":"application/json"}});
+    await fetchAndRender();
+  } catch(e) { console.error(e); }
+}
+
+// ── Render status ────────────────────────────────────────────────────────
+function renderStatus(){
+  const sb = document.getElementById("statusBar");
+  const surBtn = document.getElementById("surrenderBtn");
+  if (winner) {
+    sb.innerHTML = '<span style="font-size:17px;font-weight:700;color:'+pColor(winner)+'">'+
+      pName(winner)+' переміг!</span>'+
+      '<span style="font-size:13px;color:#94a3b8;margin-left:10px">Ходів: '+moveCount+'</span>';
+    surBtn.style.display = "none";
+  } else {
+    const dc = thinking ? "dot pulse" : "dot";
+    sb.innerHTML = '<div class="'+dc+'" style="background:'+pColor(current)+
+      ';box-shadow:0 0 8px '+pColor(current)+'"></div>'+
+      '<span style="font-weight:600;color:'+pColor(current)+'">'+pName(current)+
+      (thinking ? ' думає...' : ' ходить')+'</span>'+
+      '<span style="color:#94a3b8;font-size:13px">Хід #'+(moveCount+1)+'</span>';
+    surBtn.style.display = "inline-block";
+  }
+}
+
+// ── Render hex board SVG ─────────────────────────────────────────────────
+function renderBoard(){
+  const svg = document.getElementById("boardSvg");
+  const n = boardSize;
+  const hs = Math.min(30, 260/n);
+  const w = hs * Math.sqrt(3), h = hs * 2;
+  const svgW = (n-1)*w + (n-1)*w/2 + w + 40;
+  const svgH = (n-1)*h*0.75 + h + 40;
+  svg.setAttribute("width", svgW);
+  svg.setAttribute("height", svgH);
+  svg.setAttribute("viewBox", "0 0 "+svgW+" "+svgH);
+
+  let html = "";
+  // Border edges
+  let top=[],bot=[],left=[],right=[];
+  for(let i=0;i<n;i++){
+    top.push((i*w+w/2+20)+","+(20-6));
+    bot.push((i*w+(n-1)*w/2+w/2+20)+","+((n-1)*h*0.75+h+26));
+    left.push((i*w/2+14)+","+(i*h*0.75+h/2+20));
+    right.push(((n-1)*w+i*w/2+w+26)+","+(i*h*0.75+h/2+20));
+  }
+  html += '<polyline points="'+top.join(" ")+'" fill="none" stroke="#ef4444" stroke-width="4" opacity=".6" stroke-linecap="round"/>';
+  html += '<polyline points="'+bot.join(" ")+'" fill="none" stroke="#ef4444" stroke-width="4" opacity=".6" stroke-linecap="round"/>';
+  html += '<polyline points="'+left.join(" ")+'" fill="none" stroke="#3b82f6" stroke-width="4" opacity=".6" stroke-linecap="round"/>';
+  html += '<polyline points="'+right.join(" ")+'" fill="none" stroke="#3b82f6" stroke-width="4" opacity=".6" stroke-linecap="round"/>';
+
+  html += '<g transform="translate(20,20)">';
+  for (let r=0; r<n; r++) {
+    for (let c=0; c<n; c++) {
+      const xOff = c*w + r*w/2, yOff = r*h*0.75;
+      const p = board[r][c];
+      const fill = p===RED ? "#ef4444" : (p===BLUE ? "#3b82f6" : "#1e293b");
+      const stroke = p===RED ? "#991b1b" : (p===BLUE ? "#1e3a8a" : "#374151");
+      const isLast = lastMove && lastMove[0]===r && lastMove[1]===c;
+      const sw = isLast ? 2.5 : 1.5;
+      const canClick = p===EMPTY && !winner && !thinking;
+      let pts = "";
+      for (let k=0; k<6; k++) {
+        const a = Math.PI/180*(60*k-30);
+        pts += (w/2+hs*Math.cos(a))+","+(h/2+hs*Math.sin(a))+" ";
+      }
+      html += '<g transform="translate('+xOff+','+yOff+')" style="cursor:'+(canClick?"pointer":"default")+'"'+
+        (canClick ? ' onclick="cellClick('+r+','+c+')"' : '')+
+        (canClick ? ' onmouseenter="this.querySelector(\'polygon\').style.fill=\'#334155\'"'+
+          ' onmouseleave="this.querySelector(\'polygon\').style.fill=\''+fill+'\'"' : '')+'>'+
+        '<polygon points="'+pts+'" fill="'+fill+'" stroke="'+
+        (isLast?"#f59e0b":stroke)+'" stroke-width="'+sw+'" opacity="'+(p===EMPTY?.7:1)+'"/>';
+      if (isLast) html += '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+(hs*.2)+
+        '" fill="none" stroke="#f59e0b" stroke-width="2" opacity=".9"/>';
+      html += '</g>';
+    }
+  }
+  html += '</g>';
+  svg.innerHTML = html;
+}
+</script>
+</body>
+</html>
